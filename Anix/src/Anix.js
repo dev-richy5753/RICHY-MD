@@ -27,7 +27,7 @@ const { isOwner } = require('./middleware/owner');
 const { requireGroup } = require('./middleware/group');
 const { jidToNumber } = require('./lib/utils');
 const { getBotJid } = require('./lib/bot-jid');
-const { findViewOnceMessage } = require('./lib/view-once');
+const { findViewOnceMessage, getViewOnceMediaType, buildViewOnceMediaPayload } = require('./lib/view-once');
 const { numOf, digits, senderNums, isSudo, isBanned, ownNums, ownerNums, botName, resolveTarget, isGroupAdmin, botIsAdmin } = require('./lib/access');
 const { checkAntilink, checkEditedLink, getCfg: antilinkCfg, setCfg: setAntilinkCfg, getWarns, setWarns } = require('./lib/antilink');
 const { GROUP_CMDS, runGroupCommand, trackPresence } = require('./commands/group');
@@ -71,7 +71,7 @@ const MENU_GROUPS = [
     { title: 'PROTECTION', items: ['antilink', 'antidelete', 'anticall'] },
     { title: 'ACCESS', items: ['addsudo', 'delsudo', 'listsudo', 'ban', 'unban', 'listbanned', 'checkban', 'block', 'unblock', 'listblocked'] },
     { title: 'AUTOMATION', items: ['autoreply', 'autotype', 'autorecord', 'autorecordtype', 'alwaysonline', 'autostatusview', 'autostatuslike', 'statusemoji', 'autoreactch', 'remind', 'reminder', 'reminders', 'cancelreminder', 'goodnight', 'goodmorning'] },
-    { title: 'OWNER', items: ['public', 'self', 'private', 'setdp', 'checkdevice'] },
+    { title: 'OWNER', items: ['public', 'self', 'private', 'setdp', 'checkdevice', 'vv3'] },
     { title: 'GROUP', items: ['kick', 'promote', 'demote', 'add', 'open', 'close', 'all', 'tag', 'tagonline', 'tagoffline', 'approveall', 'listpending', 'rejectall', 'setgcname', 'setdesc', 'setgcpp', 'getppgc', 'link', 'grouplink', 'resetlink', 'hidetag', 'admins', 'gcinfo', 'idgc', 'lock', 'unlock', 'disappear', 'joinapproval', 'welcome', 'goodbye', 'togcstatus', 'leave', 'poll'] },
     { title: 'DOWNLOADS & LOOKUP', items: ['play', 'webzip', 'pindl', 'tourl', 'ppwa', 'pin', 'spotify', 'igstalk', 'idch'] },
     { title: 'AI, EDIT & ANIME', items: ['ai', 'ask', 'upscale', 'toanime', 'editimg', 'fixerror', 'anime', 'waifu', 'megumin'] },
@@ -426,28 +426,39 @@ async function handleCommand(m, { args, sock, session }) {
 
         case 'rvo':
         case 'vv':
-        case 'vv2': {
+        case 'vv2':
+        case 'vv3': {
+            if (cmd === 'vv3' && !isOwner(m, owners)) return m.reply('⛔ Only the bot owner can use .vv3.');
             const quoted = await getQuotedMessage(m);
             const rawViewOnce = findViewOnceMessage(quoted?.originalMessage) || findViewOnceMessage(quoted?.message);
-            if (!rawViewOnce) return m.reply('Reply to a view-once photo or video with this command.');
+            if (!rawViewOnce) return m.reply(`Reply to a view-once ${cmd === 'vv3' ? 'audio' : 'photo or video'} with this command.`);
             const viewOnce = normalizeMessageContent(rawViewOnce);
-            const mediaType = viewOnce?.imageMessage ? 'imageMessage' : viewOnce?.videoMessage ? 'videoMessage' : null;
-            if (!mediaType) return m.reply('This command supports view-once photos and videos only.');
+            const mediaType = getViewOnceMediaType(viewOnce);
+            if (cmd === 'vv3' ? mediaType !== 'audioMessage' : !['imageMessage', 'videoMessage'].includes(mediaType)) {
+                return m.reply(cmd === 'vv3' ? 'Reply to a view-once audio message with .vv3.' : 'This command supports view-once photos and videos only. Use .vv3 for audio.');
+            }
             let buffer;
             try {
                 buffer = await downloadMediaMessage({ message: viewOnce, key: quoted.key }, 'buffer', {});
             } catch (err) {
                 log.error('view-once', `media download failed: ${err.message}`);
-                return m.reply('❌ Could not download this view-once media. Ask the sender to resend it as a regular photo or video.');
+                return m.reply(`❌ Could not download this view-once media. Ask the sender to resend it as a regular ${mediaType === 'audioMessage' ? 'audio' : 'photo or video'}.`);
             }
-            const content = mediaType === 'imageMessage'
-                ? { image: buffer, caption: viewOnce.imageMessage.caption || '' }
-                : { video: buffer, caption: viewOnce.videoMessage.caption || '' };
+            const content = buildViewOnceMediaPayload(viewOnce, buffer);
             if (cmd === 'vv2') {
                 const recipient = getBotJid(sock);
                 if (!recipient) return m.reply('❌ Could not determine the bot account number.');
                 await sock.sendMessage(recipient, content);
                 return m.reply("✅ Sent the media to the bot's private chat.");
+            }
+            if (cmd === 'vv3') {
+                try {
+                    await m.send(content);
+                    return m.reply('✅ Sent the view-once audio.');
+                } catch (err) {
+                    log.error('view-once', `audio send failed: ${err.message}`);
+                    return m.reply('❌ Could not send the view-once audio.');
+                }
             }
             return m.send(content);
         }
