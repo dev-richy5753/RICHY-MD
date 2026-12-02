@@ -24,6 +24,7 @@ const {
     useMultiFileAuthState,
     fetchLatestBaileysVersion,
     DisconnectReason,
+    downloadContentFromMessage,
 } = require('./lib/baileys');
 const pino = require('pino');
 const config = require('./config');
@@ -96,11 +97,40 @@ function isExcludedRecordingChat(jid) {
     return jid === 'status@broadcast' || typeof jid === 'string' && jid.endsWith('@newsletter');
 }
 
+function regularImageFromMessage(message) {
+    let current = message;
+    while (current?.ephemeralMessage?.message) current = current.ephemeralMessage.message;
+    if (current?.viewOnceMessage || current?.viewOnceMessageV2) return null;
+    const image = current?.imageMessage;
+    if (!image || image.viewOnce || image.viewOnceV2) return null;
+    return image;
+}
+
+async function downloadRecordedImage(imageMessage) {
+    const maxBytes = 5 * 1024 * 1024;
+    const fileLength = Number(imageMessage.fileLength);
+    if (Number.isFinite(fileLength) && fileLength > maxBytes) return null;
+
+    const stream = await downloadContentFromMessage(imageMessage, 'image');
+    const chunks = [];
+    let size = 0;
+    for await (const chunk of stream) {
+        size += chunk.length;
+        if (size > maxBytes) {
+            stream.destroy?.();
+            return null;
+        }
+        chunks.push(chunk);
+    }
+    return size ? Buffer.concat(chunks, size) : null;
+}
+
 function capturedMessageFromUpsert(message, ownJid) {
     const remoteJid = message?.key?.remoteJid;
     if (typeof remoteJid !== 'string' || isExcludedRecordingChat(remoteJid)) return null;
     const text = textFromMessage(message.message);
-    if (!text.trim()) return null;
+    const imageMessage = regularImageFromMessage(message.message);
+    if (!text.trim() && !imageMessage) return null;
 
     const fromMe = message.key.fromMe === true;
     const senderNumber = fromMe
@@ -117,6 +147,7 @@ function capturedMessageFromUpsert(message, ownJid) {
         text,
         at: Number.isSafeInteger(messageTimestamp) ? messageTimestamp : Date.now(),
         waMessageId: typeof message.key.id === 'string' ? message.key.id : '',
+        ...(imageMessage ? { _imageMessage: imageMessage } : {}),
     };
 }
 
@@ -235,6 +266,7 @@ async function startSession(sessionId, opts = {}) {
     const {
         restored, pairingNumber, customPairingCode, onPairingCode, onPairingError, onPairingFailed,
         onConnected, onDisconnected, onLoggedOut, onReplaced, onIncomingMessage, onOutgoingMessage,
+        shouldCaptureMedia,
     } = opts;
     const tag = `session:${sessionId}`;
 
@@ -442,15 +474,37 @@ async function startSession(sessionId, opts = {}) {
     sock.ev.on('messages.upsert', (upsert) => {
         if (entry.stopping || entry.wiped) return;
         if (upsert.type === 'notify') {
-            for (const message of upsert.messages || []) {
-                const captured = capturedMessageFromUpsert(message, sock.user?.id);
-                if (!captured) continue;
-                if (captured.direction === 'outgoing') {
-                    if (captured.waMessageId && capturedOutgoingIds.has(captured.waMessageId)) continue;
-                    rememberOutgoingId(captured.waMessageId);
+            const captureMessages = async () => {
+                for (const message of upsert.messages || []) {
+                    const captured = capturedMessageFromUpsert(message, sock.user?.id);
+                    if (!captured) continue;
+                    const imageMessage = captured._imageMessage;
+                    delete captured._imageMessage;
+                    if (imageMessage) {
+                        try {
+                            if (shouldCaptureMedia?.() === true) {
+                                captured.imageBuffer = await downloadRecordedImage(imageMessage);
+                                const mimeType = String(imageMessage.mimetype || 'image/jpeg')
+                                    .split(';', 1)[0].trim().toLowerCase();
+                                if (captured.imageBuffer && ['image/jpeg', 'image/png', 'image/webp', 'image/gif'].includes(mimeType)) {
+                                    captured.imageMimeType = mimeType;
+                                } else {
+                                    delete captured.imageBuffer;
+                                }
+                            }
+                        } catch (error) {
+                            log.warn(tag, `could not capture opted-in image: ${error.message}`);
+                        }
+                    }
+                    if (!captured.text.trim() && !captured.imageBuffer) continue;
+                    if (captured.direction === 'outgoing') {
+                        if (captured.waMessageId && capturedOutgoingIds.has(captured.waMessageId)) continue;
+                        rememberOutgoingId(captured.waMessageId);
+                    }
+                    fire(tag, captured.direction === 'outgoing' ? onOutgoingMessage : onIncomingMessage, captured);
                 }
-                fire(tag, captured.direction === 'outgoing' ? onOutgoingMessage : onIncomingMessage, captured);
-            }
+            };
+            captureMessages().catch((error) => log.warn(tag, `message capture failed: ${error.message}`));
         }
         handleMessages(sock, upsert, { sessionId, settings });
     });

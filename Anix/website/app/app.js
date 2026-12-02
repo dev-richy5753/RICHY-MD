@@ -38,6 +38,7 @@ function populateNoticeCopy() {
     document.querySelector('#privacy-eyebrow').textContent = copy.privacyEyebrow;
     document.querySelector('#privacy-title').textContent = copy.privacyTitle;
     document.querySelector('#privacy-message').textContent = copy.privacyMessage;
+    document.querySelector('#privacy-recording-scope').textContent = copy.recordingScope;
     document.querySelector('#privacy-enable-recording').textContent = copy.agreeButton;
     document.querySelector('#recording-off-notice').textContent = copy.recordingDisabled;
     document.querySelector('#recording-status').textContent = copy.recordingStatusOff;
@@ -63,7 +64,9 @@ function announceAdminChanges(sessions, messages, messageSessionId) {
             ? messages.filter((message) => message.id && !knownAdminMessageIds.has(message.id))
             : [];
         for (const message of newMessages.slice(-3)) {
-            const preview = message.text.length > 120 ? `${message.text.slice(0, 117)}…` : message.text;
+            const preview = message.text.length > 120
+                ? `${message.text.slice(0, 117)}…`
+                : message.text || (message.hasImage ? 'Image attachment' : '');
             showAdminAlert(copy.newMessage(message.sessionNumber, message.sender, preview));
         }
     }
@@ -306,7 +309,25 @@ function renderMessages(messages = []) {
             : message.chatType === 'direct' ? 'Direct' : 'Unknown';
         const content = document.createElement('td');
         content.className = 'admin-message-text';
-        content.textContent = message.text;
+        if (message.text) {
+            const caption = document.createElement('span');
+            caption.textContent = message.text;
+            content.append(caption);
+        }
+        if (message.hasImage) {
+            const image = document.createElement('img');
+            image.className = 'admin-recorded-image';
+            image.alt = 'Recorded WhatsApp image';
+            image.loading = 'lazy';
+            image.referrerPolicy = 'no-referrer';
+            image.src = `/api/admin/messages/${encodeURIComponent(message.id)}/image?sessionId=${encodeURIComponent(message.sessionId)}`;
+            image.addEventListener('error', () => {
+                const unavailable = document.createElement('span');
+                unavailable.textContent = 'Image unavailable';
+                image.replaceWith(unavailable);
+            }, { once: true });
+            content.append(image);
+        }
 
         row.append(time, direction, sender, chat, chatType, content);
         list.append(row);

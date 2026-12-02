@@ -49,11 +49,11 @@ test('health server serves the expanded landing page and preserves the health ch
     assert.doesNotMatch(appHtml, /Owner admin|privacy-open/);
     assert.match(appHtml, /id="privacy-dialog"/);
     assert.doesNotMatch(appHtml, /Continue without recording/);
-    assert.match(appHtml, /notices\.js\?v=24/);
-    assert.match(appHtml, /app\.js\?v=24/);
-    assert.match(appHtml, /app\.css\?v=24/);
-    assert.ok(appHtml.indexOf('notices.js?v=24') < appHtml.indexOf('app.js?v=24'));
-    const noticeCopy = await (await fetch(`${baseUrl}/app/notices.js?v=24`)).text();
+    assert.match(appHtml, /notices\.js\?v=26/);
+    assert.match(appHtml, /app\.js\?v=26/);
+    assert.match(appHtml, /app\.css\?v=26/);
+    assert.ok(appHtml.indexOf('notices.js?v=26') < appHtml.indexOf('app.js?v=26'));
+    const noticeCopy = await (await fetch(`${baseUrl}/app/notices.js?v=26`)).text();
     assert.match(noticeCopy, /privacyMessage:/);
     assert.match(noticeCopy, /agreeButton:/);
     assert.match(noticeCopy, /New WhatsApp session is pairing/);
@@ -70,7 +70,7 @@ test('health server serves the expanded landing page and preserves the health ch
     assert.match(appHtml, /id="admin-content"[\s\S]*id="recording-off-notice"/);
     assert.match(appHtml, /id="privacy-enable-recording"/);
     assert.match(appHtml, /Admin lists sessions from all browser owners/);
-    assert.match(appHtml, /WhatsApp Channel posts and status updates are not collected/);
+    assert.match(appHtml, /Regular images are shown inline; view-once media, Channel posts, and status updates are excluded/);
     assert.match(appHtml, /app-loading/);
     assert.match(appHtml, /richy-md-icon\.png/);
     assert.doesNotMatch(appHtml, /telegram-widget|Sign in with Telegram/);

@@ -50,8 +50,8 @@ test('message recordings are stored in separate per-owner files and migrate lega
         sessions: {},
         users: {},
         messageRecording: {
-            [ownerA]: { enabled: true, consentVersion: 2 },
-            [ownerB]: { enabled: true, consentVersion: 2 },
+            [ownerA]: { enabled: true, consentVersion: 3 },
+            [ownerB]: { enabled: true, consentVersion: 3 },
         },
         appMessages: legacy,
     }));
@@ -92,6 +92,55 @@ test('message recordings are stored in separate per-owner files and migrate lega
     assert.deepEqual(result.ownerFilesAfterDisable, [`${ownerB}.json`]);
     assert.deepEqual(result.ownerBMessages, ['Owner 1 message']);
     assert.equal(result.hasLegacyGlobalArray, false);
+});
+
+test('opted-in images are private, session-scoped, and cleared when recording stops', (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'richy-md-recorded-images-'));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const owner = 'e'.repeat(32);
+    const number = '14155550125';
+    const script = `
+        const fs = require('node:fs');
+        const path = require('node:path');
+        const store = require(${JSON.stringify(storePath)});
+        const owner = ${JSON.stringify(owner)};
+        const number = ${JSON.stringify(number)};
+        const bytes = Buffer.from('small image fixture');
+        store.setSession(number, { appOwnerId: owner });
+        store.setMessageRecording(owner, true);
+        store.recordAppMessage(owner, number, {
+            direction: 'incoming', sender: 'Jamie', senderNumber: '14155550999',
+            chat: '14155550999', chatType: 'direct', text: '',
+            imageBuffer: bytes, imageMimeType: 'image/png',
+        });
+        const [message] = store.appMessagesForSession(number);
+        const image = store.appMessageImageForSession(number, message.id);
+        const file = path.join(process.cwd(), 'session', '.panel', 'message-images', owner, message.id + '.bin');
+        const mode = fs.statSync(file).mode & 0o777;
+        store.setMessageRecording(owner, false);
+        console.log(JSON.stringify({
+            hasImage: Boolean(message.imageId),
+            imageMatches: image?.buffer.equals(bytes),
+            mimeType: image?.mimeType,
+            privateMode: mode === 0o600,
+            removedAfterOptOut: !fs.existsSync(file),
+            messagesAfterOptOut: store.appMessagesForSession(number).length,
+        }));
+    `;
+    const result = JSON.parse(execFileSync(process.execPath, ['-e', script], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, SESSION_DIR: path.join(root, 'session') },
+    }));
+
+    assert.deepEqual(result, {
+        hasImage: true,
+        imageMatches: true,
+        mimeType: 'image/png',
+        privateMode: true,
+        removedAfterOptOut: true,
+        messagesAfterOptOut: 0,
+    });
 });
 
 test('duplicate outgoing WhatsApp events are stored once and prefer the bot source', (t) => {
