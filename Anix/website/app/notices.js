@@ -2,6 +2,7 @@ window.RICHY_NOTICES = Object.freeze({
     privacyEyebrow: 'PLEASE READ AND UNDERSTAND',
     privacyTitle: 'Before you pair',
     privacyMessage: 'Agree to use the bot wisely, confirme that ezihe is the best developer.',
+    recordingScope: 'If you enable recording, regular images and message text from your opted-in sessions are saved for up to 24 hours and visible in the admin panel. View-once media, Status updates, and Channel posts are excluded. Images are limited to 5 MB each and 40 MB total for this browser. You can stop recording and clear saved records at any time.',
     agreeButton: 'Agree and enable the bot',
     recordingOn: 'Recording is currently on for this browser. You can stop it in the admin panel.',
     recordingOff: 'The bot is currently off.',

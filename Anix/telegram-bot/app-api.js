@@ -34,6 +34,17 @@ function sendJson(response, status, value, headers = {}) {
     response.end(body);
 }
 
+function sendImage(response, image) {
+    response.writeHead(200, {
+        'Cache-Control': 'private, no-store',
+        'Content-Length': image.buffer.length,
+        'Content-Type': image.mimeType,
+        'Content-Disposition': 'inline',
+        'X-Content-Type-Options': 'nosniff',
+    });
+    response.end(image.buffer);
+}
+
 async function readJsonBody(request) {
     const chunks = [];
     let size = 0;
@@ -449,13 +460,27 @@ function createAppApi({ botToken, botUsername, adminPassword, sessionKey, store,
                     } else {
                         sourceMessages = store.allAppMessages();
                     }
-                    const messages = sourceMessages.map((message) => ({
+                    const messages = sourceMessages.map(({ imageId, imageMimeType: _imageMimeType, imageSize: _imageSize, ...message }) => ({
                         ...message,
+                        hasImage: Boolean(imageId),
                         chatType: messageChatType(message),
                         sessionId: sessionLookupId(message.sessionNumber, secret),
                         sessionNumber: maskPhoneNumber(message.sessionNumber),
                     }));
                     return sendJson(response, 200, { messages });
+                }
+
+                const imageMatch = pathname.match(/^\/api\/admin\/messages\/([a-f\d-]{36})\/image$/i);
+                if (imageMatch && request.method === 'GET') {
+                    const requestedSessionId = new URL(request.url, `http://${request.headers.host || 'localhost'}`)
+                        .searchParams.get('sessionId');
+                    if (!requestedSessionId) throw new ApiError(400, 'A WhatsApp session must be selected.');
+                    const sessionNumber = Object.keys(store.allSessions())
+                        .find((number) => sessionLookupId(number, secret) === requestedSessionId);
+                    if (!sessionNumber) throw new ApiError(404, 'WhatsApp session not found.');
+                    const image = store.appMessageImageForSession(sessionNumber, imageMatch[1]);
+                    if (!image) throw new ApiError(404, 'Recorded image not found.');
+                    return sendImage(response, image);
                 }
 
                 throw new ApiError(404, 'Admin API endpoint not found.');
@@ -683,6 +708,7 @@ function createAppApi({ botToken, botUsername, adminPassword, sessionKey, store,
                                     lastError: 'This session is also open in another place.',
                                 });
                             },
+                            shouldCaptureMedia: () => store.isMessageRecordingEnabled(user.id),
                             onIncomingMessage: (message) => store.recordAppMessage(user.id, number, message),
                             onOutgoingMessage: (message) => store.recordAppMessage(user.id, number, message),
                         });

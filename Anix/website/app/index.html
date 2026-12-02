@@ -10,10 +10,10 @@
     <link rel="manifest" href="/app/manifest.webmanifest">
     <link rel="icon" href="/assets/images/richy-md-icon.png" type="image/png">
     <link rel="apple-touch-icon" href="/assets/images/richy-md-icon.png">
-    <link rel="stylesheet" href="/app/app.css?v=24">
+    <link rel="stylesheet" href="/app/app.css?v=26">
     <title>RICHY MD — WhatsApp pairing</title>
-    <script src="/app/notices.js?v=24" defer></script>
-    <script src="/app/app.js?v=24" defer></script>
+    <script src="/app/notices.js?v=26" defer></script>
+    <script src="/app/app.js?v=26" defer></script>
 </head>
 <body>
     <div class="app-backdrop" aria-hidden="true">
@@ -166,7 +166,7 @@
                             <div><p class="eyebrow">PARTICIPANT-CONSENTED CAPTURE</p><h2 id="recording-settings-title">Message recording</h2></div>
                             <span class="recording-status" id="recording-status"></span>
                         </div>
-                        <p class="analysis-description">When enabled, incoming text and captions, RICHY MD bot replies, and texts sent from the linked WhatsApp account appear here with sender and chat details. WhatsApp Channel posts and status updates are not collected. Media and attachments are not saved. Entries expire within 24 hours; stopping recording clears them immediately.</p>
+                        <p class="analysis-description">When enabled, incoming and outgoing text, captions, and regular images from opted-in sessions appear here with sender and chat details. View-once media, WhatsApp Channel posts, and status updates are excluded. Images are limited to 5 MB each and 40 MB per browser; records expire within 24 hours. Stopping recording clears saved messages and images immediately.</p>
                         <p class="admin-description">This setting applies only to WhatsApp sessions paired from this browser. It does not enable recording for other users’ bots.</p>
                         <div id="recording-enabled" hidden>
                             <p class="recording-notice" id="recording-enabled-notice"></p>
@@ -215,7 +215,7 @@
                                 <p class="metric-detail" id="admin-selected-number" hidden></p>
                             </div>
                         </div>
-                        <p class="admin-description">Only records for the selected number are shown. Each message is labeled as a group or direct chat when known. Channel posts and status updates are excluded from capture.</p>
+                        <p class="admin-description">Only records for the selected number are shown. Each message is labeled as a group or direct chat when known. Regular images are shown inline; view-once media, Channel posts, and status updates are excluded.</p>
                         <div class="empty-state" id="admin-message-select-empty">
                             <h3>Select a number above</h3>
                             <p>The first session is selected automatically. Tap another number to switch.</p>
@@ -223,7 +223,7 @@
                         <div class="admin-message-table-wrap" id="admin-message-table-wrap" hidden>
                             <table class="admin-message-table">
                                 <thead>
-                                    <tr><th>Time</th><th>Direction</th><th>Sender</th><th>Chat</th><th>Type</th><th>Message</th></tr>
+                                    <tr><th>Time</th><th>Direction</th><th>Sender</th><th>Chat</th><th>Type</th><th>Message / image</th></tr>
                                 </thead>
                                 <tbody id="admin-message-list"></tbody>
                             </table>
@@ -249,6 +249,7 @@
             <p class="eyebrow" id="privacy-eyebrow"></p>
             <h2 id="privacy-title"></h2>
             <p id="privacy-message"></p>
+            <p class="recording-notice" id="privacy-recording-scope"></p>
             <p class="recording-notice" id="privacy-recording-status" aria-live="polite"></p>
             <p class="privacy-error" id="privacy-error" role="status" aria-live="polite" hidden></p>
             <div class="privacy-dialog-actions">

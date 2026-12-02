@@ -488,7 +488,8 @@ h1 span {
 .admin-message-table th { color: #d7d1d6; font-size: 0.66rem; font-weight: 750; text-transform: uppercase; }
 .admin-message-table tr:last-child td { border-bottom: 0; }
 .admin-message-table td { color: #c9c4ca; overflow-wrap: anywhere; }
-.admin-message-table .admin-message-text { min-width: 200px; color: #f4f2f5; white-space: pre-wrap; }
+.admin-message-table .admin-message-text { display: grid; min-width: 200px; gap: 8px; color: #f4f2f5; white-space: pre-wrap; }
+.admin-recorded-image { display: block; width: min(100%, 360px); max-height: 280px; border: 1px solid rgba(255, 255, 255, 0.14); border-radius: 8px; background: rgba(0, 0, 0, 0.2); object-fit: contain; }
 .admin-message-row.outgoing { background: rgba(255, 255, 255, 0.025); }
 .admin-exit { justify-self: start; border-color: rgba(255, 41, 79, 0.42); background: rgba(255, 41, 79, 0.08); color: #ffdce2; }
 .admin-exit:hover:not(:disabled) { border-color: var(--admin-red); background: rgba(255, 41, 79, 0.16); box-shadow: 0 0 17px rgba(255, 24, 63, 0.16); }

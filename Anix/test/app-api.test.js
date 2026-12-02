@@ -32,6 +32,7 @@ function createStore() {
     const events = [];
     const messageRecording = new Set();
     const messagesByOwner = new Map();
+    const images = new Map();
     const allMessages = () => [...messagesByOwner.values()].flat();
     return {
         getSession: (number) => sessions.get(number),
@@ -64,19 +65,26 @@ function createStore() {
             if (enabled) messageRecording.add(userId);
             else {
                 messageRecording.delete(userId);
+                for (const message of messagesByOwner.get(userId) || []) {
+                    if (message.imageId) images.delete(message.imageId);
+                }
                 messagesByOwner.delete(userId);
             }
         },
         recordAppMessage(userId, sessionNumber, message) {
             if (!messageRecording.has(userId)) return false;
             const messages = messagesByOwner.get(userId) || [];
+            const { imageBuffer, imageMimeType, ...messageData } = message;
+            const id = crypto.randomUUID();
+            if (imageBuffer) images.set(id, { buffer: imageBuffer, mimeType: imageMimeType });
             messages.push({
-                id: `message-${messages.length}`,
+                id,
                 ownerId: userId,
                 sessionNumber,
-                consentVersion: 2,
+                consentVersion: 3,
                 source: message.direction === 'outgoing' ? 'bot' : 'contact',
-                ...message,
+                ...messageData,
+                ...(imageBuffer ? { imageId: id, imageMimeType, imageSize: imageBuffer.length } : {}),
             });
             messagesByOwner.set(userId, messages);
             return true;
@@ -92,6 +100,11 @@ function createStore() {
             return allMessages()
                 .filter((message) => message.sessionNumber === number)
                 .map(({ ownerId: _ownerId, ...message }) => message);
+        },
+        appMessageImageForSession(number, messageId) {
+            const record = allMessages().find((message) =>
+                message.sessionNumber === number && message.imageId === messageId);
+            return record ? images.get(messageId) || null : null;
         },
     };
 }
@@ -520,6 +533,60 @@ test('message analysis requires participant consent, isolates users, and clears 
         headers: { Cookie: adminCookie },
     }).then((response) => response.json());
     assert.deepEqual(clearedAdminMessages, { messages: [] });
+});
+
+test('recorded images are delivered only through the authenticated selected-session endpoint', async (t) => {
+    const { baseUrl, engine } = await createApiServer(t);
+    const init = await fetch(`${baseUrl}/api/app-session`, {
+        method: 'POST',
+        headers: { Origin: baseUrl },
+    });
+    const cookie = init.headers.get('set-cookie').split(';')[0];
+    await enableMessageRecording(baseUrl, cookie);
+
+    const number = '14155550123';
+    const pair = await fetch(`${baseUrl}/api/sessions`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Origin: baseUrl, Cookie: cookie },
+        body: JSON.stringify({ number }),
+    });
+    assert.equal(pair.status, 202);
+    const imageBytes = Buffer.from('small image fixture');
+    engine.callbacks.get(number).onIncomingMessage({
+        direction: 'incoming',
+        sender: 'Jamie',
+        senderNumber: '14155550999',
+        chat: '14155550999',
+        chatType: 'direct',
+        text: '',
+        imageBuffer: imageBytes,
+        imageMimeType: 'image/png',
+        at: Date.now(),
+    });
+
+    const adminLogin = await signInAdmin(baseUrl, 'test-admin-password');
+    const adminCookie = adminLogin.headers.get('set-cookie').split(';')[0];
+    const sessions = await fetch(`${baseUrl}/api/admin/sessions`, {
+        headers: { Cookie: adminCookie },
+    }).then((response) => response.json());
+    const sessionId = sessions.sessions[0].sessionId;
+    const messages = await fetch(`${baseUrl}/api/admin/messages?sessionId=${encodeURIComponent(sessionId)}`, {
+        headers: { Cookie: adminCookie },
+    }).then((response) => response.json());
+    const [message] = messages.messages;
+    assert.equal(message.hasImage, true);
+    assert.equal(Object.hasOwn(message, 'imageId'), false);
+    assert.equal(Object.hasOwn(message, 'imageBuffer'), false);
+
+    const imageUrl = `${baseUrl}/api/admin/messages/${message.id}/image?sessionId=${encodeURIComponent(sessionId)}`;
+    assert.equal((await fetch(imageUrl)).status, 401);
+    const imageResponse = await fetch(imageUrl, { headers: { Cookie: adminCookie } });
+    assert.equal(imageResponse.status, 200);
+    assert.equal(imageResponse.headers.get('content-type'), 'image/png');
+    assert.deepEqual(Buffer.from(await imageResponse.arrayBuffer()), imageBytes);
+
+    const wrongSessionUrl = `${baseUrl}/api/admin/messages/${message.id}/image?sessionId=not-a-session`;
+    assert.equal((await fetch(wrongSessionUrl, { headers: { Cookie: adminCookie } })).status, 404);
 });
 
 test('web-only app sessions work without a Telegram bot token', async (t) => {

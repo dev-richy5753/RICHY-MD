@@ -32,9 +32,14 @@ function callbacksFor(number) {
             store.recordAppMessage(ownerId, number, message);
         }
     };
+    const shouldCaptureMedia = () => {
+        const ownerId = store.getSession(number)?.appOwnerId;
+        return Boolean(ownerId && store.isMessageRecordingEnabled(ownerId));
+    };
 
     return {
         restored: true,
+        shouldCaptureMedia,
         onIncomingMessage: recordMessage,
         onOutgoingMessage: recordMessage,
         onConnected: (_isFirstTime, account = {}) => {

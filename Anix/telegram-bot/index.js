@@ -303,6 +303,10 @@ function sessionCallbacks(number, { restored = false } = {}) {
             store.recordAppMessage(ownerId, number, message);
         }
     };
+    const shouldCaptureMedia = () => {
+        const ownerId = store.getSession(number)?.appOwnerId;
+        return Boolean(ownerId && store.isMessageRecordingEnabled(ownerId));
+    };
 
     const cleanup = async () => {
         pendingPair.delete(number);
@@ -313,6 +317,7 @@ function sessionCallbacks(number, { restored = false } = {}) {
     return {
         pairingNumber: number,
         restored,
+        shouldCaptureMedia,
         onIncomingMessage: recordAppMessage,
         onOutgoingMessage: recordAppMessage,
 

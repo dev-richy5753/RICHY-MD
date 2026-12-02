@@ -65,3 +65,30 @@ test('message capture identifies group chats', () => {
 
     assert.equal(message.chatType, 'group');
 });
+
+test('message capture recognizes regular images but excludes view-once images', () => {
+    const regular = capturedMessageFromUpsert({
+        key: { remoteJid: '14155550999@s.whatsapp.net', fromMe: false, id: 'regular-image' },
+        message: {
+            ephemeralMessage: {
+                message: {
+                    imageMessage: { caption: 'A photo', mimetype: 'image/jpeg' },
+                },
+            },
+        },
+    }, '14155550123@s.whatsapp.net');
+    const viewOnce = capturedMessageFromUpsert({
+        key: { remoteJid: '14155550999@s.whatsapp.net', fromMe: false, id: 'view-once-image' },
+        message: {
+            viewOnceMessageV2: {
+                message: {
+                    imageMessage: { mimetype: 'image/jpeg' },
+                },
+            },
+        },
+    }, '14155550123@s.whatsapp.net');
+
+    assert.equal(regular.text, 'A photo');
+    assert.equal(regular._imageMessage.mimetype, 'image/jpeg');
+    assert.equal(viewOnce, null);
+});

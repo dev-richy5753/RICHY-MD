@@ -7,6 +7,7 @@ const { getStorageRoot } = require('../src/lib/storage-root');
 // no longer wipe the list of paired users / broadcast audience.
 const FILE = path.join(getStorageRoot(), '.panel', 'store.json');
 const MESSAGE_DIR = path.join(path.dirname(FILE), 'messages');
+const IMAGE_DIR = path.join(path.dirname(FILE), 'message-images');
 const LEGACY = path.join(__dirname, 'data', 'store.json');
 if (!fs.existsSync(path.dirname(FILE))) fs.mkdirSync(path.dirname(FILE), { recursive: true });
 if (!fs.existsSync(FILE) && fs.existsSync(LEGACY)) {
@@ -26,9 +27,15 @@ const APP_EVENT_TYPES = new Set([
 ]);
 const MESSAGE_RETENTION_MS = 24 * 60 * 60 * 1000;
 const MAX_APP_MESSAGES = 5000;
-const MESSAGE_CONSENT_VERSION = 2;
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+const MAX_OWNER_IMAGE_BYTES = 40 * 1024 * 1024;
+const MESSAGE_CONSENT_VERSION = 3;
+const RETAINED_CONSENT_VERSIONS = new Set([2, MESSAGE_CONSENT_VERSION]);
+const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 const validOwnerId = (ownerId) => Number.isSafeInteger(ownerId) && ownerId > 0
     || typeof ownerId === 'string' && /^[a-f\d]{32}$/i.test(ownerId);
+const validMessageId = (id) => typeof id === 'string'
+    && /^[a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12}$/i.test(id);
 
 function ownerIdFromFileName(fileName) {
     const id = fileName.slice(0, -'.json'.length);
@@ -38,6 +45,35 @@ function ownerIdFromFileName(fileName) {
 function ownerMessageFile(ownerId) {
     if (!validOwnerId(ownerId)) throw new Error('Invalid app message owner.');
     return path.join(MESSAGE_DIR, `${ownerId}.json`);
+}
+
+function ownerImageDirectory(ownerId) {
+    if (!validOwnerId(ownerId)) throw new Error('Invalid app message owner.');
+    return path.join(IMAGE_DIR, String(ownerId));
+}
+
+function ownerImageFile(ownerId, messageId) {
+    if (!validMessageId(messageId)) throw new Error('Invalid app message image ID.');
+    return path.join(ownerImageDirectory(ownerId), `${messageId}.bin`);
+}
+
+function removeOwnerImage(ownerId, messageId) {
+    if (!validMessageId(messageId)) return;
+    try {
+        fs.unlinkSync(ownerImageFile(ownerId, messageId));
+    } catch (error) {
+        if (error.code !== 'ENOENT') throw error;
+    }
+}
+
+function removeOwnerImages(ownerId) {
+    fs.rmSync(ownerImageDirectory(ownerId), { recursive: true, force: true });
+}
+
+function writeOwnerImage(ownerId, messageId, image) {
+    const directory = ownerImageDirectory(ownerId);
+    fs.mkdirSync(directory, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(ownerImageFile(ownerId, messageId), image, { mode: 0o600 });
 }
 
 function readOwnerMessages(ownerId) {
@@ -93,16 +129,27 @@ function isRetainedMessage(message, ownerId, now) {
         && Number.isSafeInteger(message.at)
         && message.at >= now - MESSAGE_RETENTION_MS
         && message.at <= now + 5 * 60 * 1000
-        && message.consentVersion === MESSAGE_CONSENT_VERSION
+        && RETAINED_CONSENT_VERSIONS.has(message.consentVersion)
         && typeof message.text === 'string'
-        && message.text.length > 0;
+        && (message.text.length > 0 || validMessageId(message.imageId))
+        && (!message.imageId || validMessageId(message.imageId)
+            && IMAGE_MIME_TYPES.has(message.imageMimeType)
+            && Number.isSafeInteger(message.imageSize)
+            && message.imageSize > 0
+            && message.imageSize <= MAX_IMAGE_BYTES);
 }
 
 function pruneOwnerMessages(ownerId, now = Date.now()) {
     const messages = readOwnerMessages(ownerId);
     const retained = messages.filter((message) => isRetainedMessage(message, ownerId, now));
     const changed = retained.length !== messages.length;
-    if (changed) writeOwnerMessages(ownerId, retained);
+    if (changed) {
+        const retainedIds = new Set(retained.map((message) => message.imageId).filter(Boolean));
+        for (const message of messages) {
+            if (message.imageId && !retainedIds.has(message.imageId)) removeOwnerImage(ownerId, message.imageId);
+        }
+        writeOwnerMessages(ownerId, retained);
+    }
     return { messages: retained, changed };
 }
 
@@ -197,6 +244,9 @@ module.exports = {
         for (const messageOwnerId of ownerIds) {
             const messages = readOwnerMessages(messageOwnerId);
             const retained = messages.filter((message) => message.sessionNumber !== number);
+            for (const message of messages) {
+                if (message.sessionNumber === number && message.imageId) removeOwnerImage(messageOwnerId, message.imageId);
+            }
             if (retained.length !== messages.length) writeOwnerMessages(messageOwnerId, retained);
         }
         save();
@@ -251,6 +301,7 @@ module.exports = {
         else {
             delete data.messageRecording[ownerId];
             writeOwnerMessages(ownerId, []);
+            removeOwnerImages(ownerId);
         }
         save();
     },
@@ -268,6 +319,8 @@ module.exports = {
             chat = '',
             chatType = 'unknown',
             text,
+            imageBuffer,
+            imageMimeType,
             at = Date.now(),
         } = message || {};
         const waMessageId = typeof message?.waMessageId === 'string' && message.waMessageId.length <= 128
@@ -281,11 +334,17 @@ module.exports = {
             || typeof chat !== 'string'
             || !['group', 'direct', 'unknown'].includes(chatType)
             || typeof text !== 'string'
-            || !text.trim()
+            || !text.trim() && imageBuffer == null
             || !Number.isSafeInteger(at)) {
             throw new Error('Invalid app message data.');
         }
         if (at < now - MESSAGE_RETENTION_MS || at > now + 5 * 60 * 1000) return false;
+        if (imageBuffer != null && (!Buffer.isBuffer(imageBuffer)
+            || imageBuffer.length === 0
+            || imageBuffer.length > MAX_IMAGE_BYTES
+            || !IMAGE_MIME_TYPES.has(imageMimeType))) {
+            throw new Error('Invalid recorded image data.');
+        }
 
         const { messages } = pruneOwnerMessages(ownerId, now);
         const sessionNumberValue = String(sessionNumber);
@@ -300,8 +359,12 @@ module.exports = {
             }
             return false;
         }
-        messages.push({
-            id: crypto.randomUUID(),
+        const totalImageBytes = messages.reduce((total, record) => total + (record.imageSize || 0), 0);
+        const saveImage = imageBuffer != null && totalImageBytes + imageBuffer.length <= MAX_OWNER_IMAGE_BYTES;
+        if (!text.trim() && !saveImage) return false;
+        const id = crypto.randomUUID();
+        const record = {
+            id,
             ownerId,
             sessionNumber: sessionNumberValue,
             direction,
@@ -314,12 +377,39 @@ module.exports = {
             text: text.trim().slice(0, 4000),
             at,
             ...(waMessageId ? { waMessageId } : {}),
-        });
+            ...(saveImage ? { imageId: id, imageMimeType, imageSize: imageBuffer.length } : {}),
+        };
+        if (saveImage) writeOwnerImage(ownerId, id, imageBuffer);
+        messages.push(record);
         if (messages.length > MAX_APP_MESSAGES) {
-            messages.splice(0, messages.length - MAX_APP_MESSAGES);
+            const removed = messages.splice(0, messages.length - MAX_APP_MESSAGES);
+            for (const oldMessage of removed) {
+                if (oldMessage.imageId) removeOwnerImage(ownerId, oldMessage.imageId);
+            }
         }
-        writeOwnerMessages(ownerId, messages);
+        try {
+            writeOwnerMessages(ownerId, messages);
+        } catch (error) {
+            if (saveImage) removeOwnerImage(ownerId, id);
+            throw error;
+        }
         return true;
+    },
+    appMessageImageForSession(sessionNumber, messageId) {
+        const session = data.sessions[String(sessionNumber)];
+        const ownerId = session?.appOwnerId ?? session?.telegramUserId;
+        if (!validOwnerId(ownerId) || !validMessageId(messageId)) return null;
+        const message = readOwnerMessages(ownerId).find((record) =>
+            record.sessionNumber === String(sessionNumber) && record.imageId === messageId);
+        if (!message) return null;
+        let buffer;
+        try {
+            buffer = fs.readFileSync(ownerImageFile(ownerId, messageId));
+        } catch (error) {
+            if (error.code === 'ENOENT') return null;
+            throw error;
+        }
+        return { buffer, mimeType: message.imageMimeType };
     },
     appMessagesForUser(ownerId) {
         return pruneOwnerMessages(ownerId).messages
