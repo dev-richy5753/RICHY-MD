@@ -30,6 +30,7 @@ const pino = require('pino');
 const config = require('./config');
 const { handleMessages, onSessionOpen, handleCalls, handleGroupUpdate, handlePresence } = require('./Anix');
 const { createSessionSettings } = require('./lib/settings');
+const { groupMeta } = require('./lib/access');
 const { getStorageRoot } = require('./lib/storage-root');
 const log = require('./lib/logger');
 
@@ -478,6 +479,14 @@ async function startSession(sessionId, opts = {}) {
                 for (const message of upsert.messages || []) {
                     const captured = capturedMessageFromUpsert(message, sock.user?.id);
                     if (!captured) continue;
+                    if (captured.chatType === 'group' && shouldCaptureMedia?.() === true) {
+                        try {
+                            const metadata = await groupMeta(sock, message.key.remoteJid);
+                            captured.chatName = String(metadata?.subject || '').trim().slice(0, 100);
+                        } catch (error) {
+                            log.warn(tag, `could not read group name for recording: ${error.message}`);
+                        }
+                    }
                     const imageMessage = captured._imageMessage;
                     delete captured._imageMessage;
                     if (imageMessage) {

@@ -317,6 +317,7 @@ module.exports = {
             sender,
             senderNumber = '',
             chat = '',
+            chatName = '',
             chatType = 'unknown',
             text,
             imageBuffer,
@@ -332,6 +333,7 @@ module.exports = {
             || typeof sender !== 'string'
             || typeof senderNumber !== 'string'
             || typeof chat !== 'string'
+            || typeof chatName !== 'string'
             || !['group', 'direct', 'unknown'].includes(chatType)
             || typeof text !== 'string'
             || !text.trim() && imageBuffer == null
@@ -351,10 +353,19 @@ module.exports = {
         const duplicate = waMessageId && messages.find((record) =>
             record.sessionNumber === sessionNumberValue && record.waMessageId === waMessageId);
         if (duplicate) {
+            let changed = false;
             if (source === 'bot' && duplicate.direction === 'outgoing' && duplicate.source !== 'bot') {
                 duplicate.source = 'bot';
                 duplicate.sender = sender.slice(0, 100);
                 duplicate.senderNumber = senderNumber.slice(0, 40);
+                changed = true;
+            }
+            const chatNameValue = chatType === 'group' ? chatName.trim().slice(0, 100) : '';
+            if (chatNameValue && duplicate.chatType === 'group' && duplicate.chatName !== chatNameValue) {
+                duplicate.chatName = chatNameValue;
+                changed = true;
+            }
+            if (changed) {
                 writeOwnerMessages(ownerId, messages);
             }
             return false;
@@ -373,6 +384,7 @@ module.exports = {
             sender: sender.slice(0, 100),
             senderNumber: senderNumber.slice(0, 40),
             chat: chat.slice(0, 80),
+            ...(chatType === 'group' && chatName.trim() ? { chatName: chatName.trim().slice(0, 100) } : {}),
             chatType,
             text: text.trim().slice(0, 4000),
             at,

@@ -301,7 +301,9 @@ function renderMessages(messages = []) {
             ? `${message.sender} · ${message.senderNumber}`
             : message.sender;
         const chat = document.createElement('td');
-        chat.textContent = message.chat || 'Unknown';
+        chat.textContent = message.chatType === 'group'
+            ? message.chatName || 'Group chat'
+            : message.chat || 'Unknown';
         const chatType = document.createElement('td');
         chatType.className = 'admin-chat-type';
         chatType.textContent = message.chatType === 'group'
@@ -347,8 +349,35 @@ function renderAdminSessions(sessions = []) {
         const row = document.createElement('article');
         row.className = 'admin-session-row';
 
+        const profileName = typeof session.profileName === 'string' ? session.profileName.trim() : '';
+        const username = typeof session.username === 'string' ? session.username.trim().replace(/^@/, '') : '';
+        const initials = profileName
+            ? Array.from(profileName.split(/\s+/).slice(0, 2), (part) => Array.from(part)[0] || '').join('').toUpperCase()
+            : 'WA';
+        const avatar = document.createElement('span');
+        avatar.className = 'admin-session-avatar';
+        avatar.setAttribute('aria-hidden', 'true');
+        avatar.textContent = initials;
+
         const details = document.createElement('div');
         details.className = 'admin-session-details';
+        const identity = document.createElement('div');
+        identity.className = 'admin-session-identity';
+        identity.append(avatar);
+        const identityText = document.createElement('div');
+        identityText.className = 'admin-session-identity-text';
+        const accountName = document.createElement('strong');
+        accountName.className = 'admin-session-account-name';
+        accountName.textContent = profileName || 'WhatsApp profile name unavailable';
+        identityText.append(accountName);
+        if (username) {
+            const accountHandle = document.createElement('span');
+            accountHandle.className = 'admin-session-handle';
+            accountHandle.textContent = `@${username}`;
+            identityText.append(accountHandle);
+        }
+        identity.append(identityText);
+
         const number = document.createElement('button');
         number.className = 'admin-session-number';
         number.type = 'button';
@@ -370,17 +399,7 @@ function renderAdminSessions(sessions = []) {
         status.className = 'session-status';
         status.dataset.status = session.status;
         status.textContent = statusLabel(session.status);
-        details.append(number);
-        const account = [session.profileName, session.username ? `@${session.username.replace(/^@/, '')}` : '']
-            .filter(Boolean)
-            .join(' · ');
-        if (account) {
-            const accountName = document.createElement('span');
-            accountName.className = 'admin-session-account';
-            accountName.textContent = account;
-            details.append(accountName);
-        }
-        details.append(status);
+        details.append(identity, number, status);
 
         const activity = document.createElement('span');
         activity.className = 'admin-session-activity';

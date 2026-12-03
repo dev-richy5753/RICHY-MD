@@ -462,6 +462,7 @@ test('message analysis requires participant consent, isolates users, and clears 
         sender: 'Jamie',
         senderNumber: '14155550999',
         chat: '120363012345678901',
+        chatName: 'Richy Friends',
         text: 'Hello group',
         at: Date.now(),
     });
@@ -484,12 +485,12 @@ test('message analysis requires participant consent, isolates users, and clears 
     const adminMessages = await fetch(`${baseUrl}/api/admin/messages`, {
         headers: { Cookie: adminCookie },
     }).then((response) => response.json());
-    assert.deepEqual(adminMessages.messages.map(({ sender, text, source, sessionId, chatType }) => ({
-        sender, text, source, sessionId, chatType,
+    assert.deepEqual(adminMessages.messages.map(({ sender, text, source, sessionId, chatType, chatName }) => ({
+        sender, text, source, sessionId, chatType, chatName,
     })), [
-        { sender: 'Jamie', text: 'Hello', source: 'contact', sessionId: selectedSessionId, chatType: 'direct' },
-        { sender: 'RICHY MD', text: 'Hi there', source: 'bot', sessionId: selectedSessionId, chatType: 'direct' },
-        { sender: 'Jamie', text: 'Hello group', source: 'contact', sessionId: selectedSessionId, chatType: 'group' },
+        { sender: 'Jamie', text: 'Hello', source: 'contact', sessionId: selectedSessionId, chatType: 'direct', chatName: undefined },
+        { sender: 'RICHY MD', text: 'Hi there', source: 'bot', sessionId: selectedSessionId, chatType: 'direct', chatName: undefined },
+        { sender: 'Jamie', text: 'Hello group', source: 'contact', sessionId: selectedSessionId, chatType: 'group', chatName: 'Richy Friends' },
     ]);
     const selectedSessionMessages = await fetch(
         `${baseUrl}/api/admin/messages?sessionId=${encodeURIComponent(selectedSessionId)}`,

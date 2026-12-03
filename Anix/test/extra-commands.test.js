@@ -244,3 +244,72 @@ test('group aliases route tag and grouplink to their existing actions', async ()
     });
     assert.match(tagSends[0].text, /Attention everyone/);
 });
+
+test('add processes each international number separately with a five-second cooldown', async () => {
+    const calls = [];
+    const sock = {
+        user: { id: '999999999@s.whatsapp.net' },
+        groupMetadata: async () => ({
+            participants: [{ id: '999999999@s.whatsapp.net', admin: 'admin' }],
+        }),
+        groupParticipantsUpdate: async (group, jids, action) => {
+            calls.push({ at: Date.now(), group, jids, action });
+            return [{ jid: jids[0], status: calls.length === 1 ? '200' : '403' }];
+        },
+    };
+    const replies = [];
+    const m = {
+        from: 'test-group@g.us',
+        isGroup: true,
+        reply: async (value) => replies.push(value),
+    };
+
+    await runGroupCommand('add', m, {
+        sock,
+        settings: { get: (_key, fallback) => fallback },
+        owner: true,
+        args: ['2348012345678', '14155552671'],
+        P: '.',
+    });
+
+    assert.deepEqual(calls.map(({ jids, action }) => ({ jids, action })), [
+        { jids: ['2348012345678@s.whatsapp.net'], action: 'add' },
+        { jids: ['14155552671@s.whatsapp.net'], action: 'add' },
+    ]);
+    assert.ok(calls[1].at - calls[0].at >= 4900, 'wait at least five seconds between add requests');
+    assert.match(replies[0], /Added 2348012345678/);
+    assert.match(replies[0], /privacy settings require an invite/);
+});
+
+test('add rejects invalid numbers and more than 20 targets without calling WhatsApp', async () => {
+    let addCalls = 0;
+    const sock = {
+        user: { id: '999999999@s.whatsapp.net' },
+        groupMetadata: async () => ({
+            participants: [{ id: '999999999@s.whatsapp.net', admin: 'admin' }],
+        }),
+        groupParticipantsUpdate: async () => { addCalls++; },
+    };
+    const replies = [];
+    const m = {
+        from: 'test-group@g.us',
+        isGroup: true,
+        reply: async (value) => replies.push(value),
+    };
+    const context = {
+        sock,
+        settings: { get: (_key, fallback) => fallback },
+        owner: true,
+        P: '.',
+    };
+
+    await runGroupCommand('add', m, { ...context, args: ['234'] });
+    await runGroupCommand('add', m, {
+        ...context,
+        args: Array.from({ length: 21 }, (_, index) => `2348012345${String(index).padStart(2, '0')}`),
+    });
+
+    assert.equal(addCalls, 0);
+    assert.match(replies[0], /full international number/);
+    assert.match(replies[1], /up to 20 numbers/);
+});

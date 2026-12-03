@@ -1,9 +1,9 @@
-const CACHE_NAME = 'richy-md-app-shell-v26';
+const CACHE_NAME = 'richy-md-app-shell-v27';
 const APP_SHELL = [
     '/app/',
-    '/app/app.css?v=26',
-    '/app/notices.js?v=26',
-    '/app/app.js?v=26',
+    '/app/app.css?v=27',
+    '/app/notices.js?v=27',
+    '/app/app.js?v=27',
     '/app/manifest.webmanifest',
     '/app/icon-512.png',
     '/app/icon.webp',

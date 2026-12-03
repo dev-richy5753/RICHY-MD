@@ -108,12 +108,38 @@ async function runGroupCommand(cmd, m, ctx) {
 
         case 'add': {
             if (!(await guard(m, ctx))) return;
-            const nums = args.map(digits).filter((d) => d.length >= 7);
-            if (!nums.length) return m.reply(`Usage: ${P}add <number> [number...]`);
-            const res = await sock.groupParticipantsUpdate(m.from, nums.map((n) => `${n}@s.whatsapp.net`), 'add').catch((e) => e);
-            if (res instanceof Error) return m.reply(`❌ Could not add: ${res.message}`);
-            const failed = (res || []).filter((r) => String(r.status) !== '200');
-            return m.reply(failed.length ? `⚠️ Added with issues - ${failed.map((r) => `${numOf(r.jid)} (${r.status === '403' ? 'privacy: invite sent' : r.status})`).join(', ')}` : `✅ Added ${nums.length} member${nums.length > 1 ? 's' : ''}.`);
+            const nums = args.map(digits);
+            if (!nums.length || nums.some((number) => number.length < 7 || number.length > 15)) {
+                return m.reply(`Usage: ${P}add <full international number> [number...]\nExample: ${P}add 2348012345678 14155552671`);
+            }
+            const uniqueNums = [...new Set(nums)];
+            if (uniqueNums.length > 20) return m.reply(`⛔ Add up to 20 numbers per command.`);
+
+            const results = [];
+            for (let i = 0; i < uniqueNums.length; i++) {
+                if (i > 0) await sleep(5000);
+                const number = uniqueNums[i];
+                try {
+                    const response = await sock.groupParticipantsUpdate(
+                        m.from,
+                        [`${number}@s.whatsapp.net`],
+                        'add'
+                    );
+                    const status = Array.isArray(response) ? response[0]?.status : null;
+                    if (String(status) === '200') {
+                        results.push(`✅ Added ${number}.`);
+                    } else if (String(status) === '403') {
+                        results.push(`📩 ${number}: WhatsApp privacy settings require an invite; an invitation was sent.`);
+                    } else if (status != null) {
+                        results.push(`⚠️ ${number}: WhatsApp returned status ${status}.`);
+                    } else {
+                        results.push(`⚠️ ${number}: WhatsApp returned no add status.`);
+                    }
+                } catch (error) {
+                    results.push(`❌ ${number}: ${error.message}`);
+                }
+            }
+            return m.reply(results.join('\n'));
         }
 
         case 'open':
