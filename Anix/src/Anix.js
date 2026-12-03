@@ -520,14 +520,23 @@ async function handleCommand(m, { args, sock, session }) {
                 clearChatHistory(session.sessionId, m.from);
                 return m.reply('✅ AI conversation cleared for this chat.');
             }
+            const toolMatch = question.match(/^(image|draw|search|web)(?:\s+([\s\S]*))?$/i);
+            const mode = toolMatch
+                ? ['image', 'draw'].includes(toolMatch[1].toLowerCase()) ? 'image' : 'search'
+                : undefined;
+            const actualQuestion = toolMatch ? (toolMatch[2] || '').trim() : question;
+            if (mode && !actualQuestion && !quotedText) {
+                return m.reply(`Usage: ${P}ai ${mode === 'image' ? 'image <description>' : 'search <question>'}`);
+            }
             const prompt = quotedText
-                ? `Message to consider:\n${quotedText}\n\nQuestion: ${question || 'Explain or summarize this message.'}`
-                : question;
-            if (!prompt) return m.reply(`Usage: ${P}ask <question> (or reply to a text message)\nUse ${P}ask reset to clear this chat's AI memory.`);
+                ? `Message to consider:\n${quotedText}\n\nQuestion: ${actualQuestion || 'Explain or summarize this message.'}`
+                : actualQuestion;
+            if (!prompt) return m.reply(`Usage: ${P}ai <question> (or reply to a text message)\nUse ${P}ai image <description> or ${P}ai search <question> for these paid-only tools, or ${P}ai reset to clear chat memory.`);
             try {
                 await m.reply('🤖 Thinking...');
-                const answer = await chatReply(session.sessionId, m.from, prompt);
-                return m.reply(`🤖 *${cmd === 'ask' ? 'Ask AI' : 'Unlimited AI'}*\n\n💬 *Answer:*\n${answer}`);
+                const result = await chatReply(session.sessionId, m.from, prompt, { mode });
+                if (result.image) return m.send({ image: result.image, caption: result.answer });
+                return m.reply(result.answer);
             } catch (err) {
                 log.error('ai', err.message);
                 return m.reply(`AI is unavailable right now: ${err.message}`);
@@ -1114,8 +1123,9 @@ async function maybeChatbot(m, { sock, settings, sessionId, owner }) {
     if (!text) return;
     try {
         sock.sendPresenceUpdate('composing', m.from).catch(() => {});
-        const answer = await chatReply(sessionId, m.from, text);
-        await m.reply(answer);
+        const result = await chatReply(sessionId, m.from, text);
+        if (result.image) await m.send({ image: result.image, caption: result.answer });
+        else await m.reply(result.answer);
     } catch (err) {
         log.warn('chatbot', err.message);
         await m.reply('AI is unavailable right now. Please try again later.');

@@ -6,14 +6,16 @@ const { apiGet } = require('../src/lib/api');
 const { handleStatus } = require('../src/lib/status');
 const { serializeMessage } = require('../src/lib/serializer');
 
-test('AI keeps recent turns, preserves useful-length answers, and supports clearing chat memory', async () => {
+test('Gemini keeps recent turns, answers concisely, and supports clearing chat memory', async () => {
     const originalFetch = global.fetch;
-    const prompts = [];
+    const originalKey = process.env.GEMINI_API_KEY;
+    const requests = [];
     const responses = ['A'.repeat(900), 'The answer is orange.', 'Fresh conversation.'];
-    global.fetch = async (input) => {
-        prompts.push(new URL(input).searchParams.get('teks'));
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    global.fetch = async (input, options) => {
+        requests.push({ url: String(input), options, body: JSON.parse(options.body) });
         const response = responses.shift();
-        return new Response(JSON.stringify({ status: true, result: { response } }), {
+        return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: response }] } }] }), {
             status: 200,
             headers: { 'content-type': 'application/json' },
         });
@@ -26,18 +28,58 @@ test('AI keeps recent turns, preserves useful-length answers, and supports clear
         const firstRequest = chatReply(sessionId, chat, 'Remember that my favorite color is orange.');
         const secondRequest = chatReply(sessionId, chat, 'What is my favorite color?');
         const [first, second] = await Promise.all([firstRequest, secondRequest]);
-        assert.equal(first.length, 900);
+        assert.equal(first.answer.length, 900);
 
-        assert.equal(second, 'The answer is orange.');
-        assert.match(prompts[1], /Remember that my favorite color is orange/);
-        assert.ok(prompts[1].includes('A'.repeat(900)));
+        assert.equal(second.answer, 'The answer is orange.');
+        assert.equal(requests[0].url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent');
+        assert.equal(requests[0].options.headers['x-goog-api-key'], 'test-gemini-key');
+        assert.match(requests[1].body.systemInstruction.parts[0].text, /few clear sentences/);
+        assert.ok(requests[1].body.contents.some((item) => item.parts[0].text === 'Remember that my favorite color is orange.'));
+        assert.ok(requests[1].body.contents.some((item) => item.parts[0].text === 'A'.repeat(900)));
+        assert.equal(requests[1].body.generationConfig.maxOutputTokens, 512);
 
         clearHistory(sessionId, chat);
         await chatReply(sessionId, chat, 'Start fresh.');
-        assert.doesNotMatch(prompts[2], /favorite color is orange/);
+        assert.ok(requests[2].body.contents.every((item) => !item.parts[0].text.includes('favorite color is orange')));
     } finally {
         clearHistory(sessionId, chat);
         global.fetch = originalFetch;
+        if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = originalKey;
+    }
+});
+
+test('free Gemini mode refuses image generation and live search without making paid requests', async () => {
+    const originalFetch = global.fetch;
+    const originalKey = process.env.GEMINI_API_KEY;
+    process.env.GEMINI_API_KEY = 'test-gemini-key';
+    global.fetch = async () => {
+        throw new Error('fetch should not be called for paid-only tools');
+    };
+
+    try {
+        await assert.rejects(chatReply('image-session', 'image-chat', 'Draw a blue bird.', { mode: 'image' }), /did not make a paid image request/);
+        await assert.rejects(chatReply('search-session', 'search-chat', 'Search current news.', { mode: 'search' }), /did not make a paid search request/);
+    } finally {
+        global.fetch = originalFetch;
+        if (originalKey === undefined) delete process.env.GEMINI_API_KEY;
+        else process.env.GEMINI_API_KEY = originalKey;
+    }
+});
+
+test('AI reports missing Gemini configuration before making a request', async () => {
+    const originalFetch = global.fetch;
+    const originalKey = process.env.GEMINI_API_KEY;
+    delete process.env.GEMINI_API_KEY;
+    global.fetch = async () => {
+        throw new Error('fetch should not be called without a key');
+    };
+
+    try {
+        await assert.rejects(chatReply('missing-key-session', 'missing-key-chat', 'Hello'), /Set GEMINI_API_KEY/);
+    } finally {
+        global.fetch = originalFetch;
+        if (originalKey !== undefined) process.env.GEMINI_API_KEY = originalKey;
     }
 });
 
