@@ -43,6 +43,7 @@ const { followChannel, handleChannelPost } = require('./lib/channel');
 const { postGroupStatus } = require('./lib/groupstatus');
 const { loadMenuAsset } = require('./lib/menu-assets');
 const { getStorageRoot } = require('./lib/storage-root');
+const { getViewOnceMedia } = require('./lib/view-once');
 
 const MENU_AUDIO_PATH = path.join(__dirname, '..', 'assets', 'tanha.menu.m4a');
 
@@ -225,6 +226,7 @@ async function getQuotedMessage(m) {
     return {
         key: { remoteJid: m.from, id: ctx.stanzaId, participant: ctx.participant },
         message: normalizeMessageContent(ctx.quotedMessage),
+        rawMessage: ctx.quotedMessage,
     };
 }
 
@@ -425,22 +427,24 @@ async function handleCommand(m, { args, sock, session }) {
         case 'vv':
         case 'vv2': {
             const quoted = await getQuotedMessage(m);
-            const viewOnce =
-                quoted?.message?.imageMessage?.viewOnce || quoted?.message?.videoMessage?.viewOnce
-                    ? quoted.message
-                    : quoted?.message?.viewOnceMessage?.message || quoted?.message?.viewOnceMessageV2?.message;
-            if (!viewOnce) return m.reply('Reply to a view-once message with this command.');
-            const mediaType = viewOnce.imageMessage ? 'imageMessage' : 'videoMessage';
-            const buffer = await downloadMediaMessage({ message: viewOnce, key: quoted.key }, 'buffer', {});
-            const content = mediaType === 'imageMessage'
-                ? { image: buffer, caption: viewOnce.imageMessage.caption || '' }
-                : { video: buffer, caption: viewOnce.videoMessage.caption || '' };
-            if (cmd === 'vv2') {
-                const recipient = m.senderAlt || m.sender;
-                await sock.sendMessage(recipient, content);
-                return m.reply('✅ Sent the media to your private chat.');
+            const viewOnce = getViewOnceMedia(quoted);
+            if (!viewOnce) return m.reply('Reply to a view-once photo or video with this command.');
+            try {
+                const buffer = await downloadMediaMessage({ message: viewOnce.message, key: quoted.key }, 'buffer', {});
+                if (!buffer?.length) throw new Error('WhatsApp returned an empty media file.');
+                const content = viewOnce.type === 'imageMessage'
+                    ? { image: buffer, caption: viewOnce.media.caption || '' }
+                    : { video: buffer, caption: viewOnce.media.caption || '' };
+                if (cmd === 'vv2') {
+                    const recipient = m.senderAlt || m.sender;
+                    await sock.sendMessage(recipient, content);
+                    return m.reply('✅ Sent the media to your private chat.');
+                }
+                return m.send(content);
+            } catch (err) {
+                log.error(cmd, err.stack || err.message);
+                return m.reply(`❌ Could not open the view-once media: ${err.message}`);
             }
-            return m.send(content);
         }
 
         case 'play': {
