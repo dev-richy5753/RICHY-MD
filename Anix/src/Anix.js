@@ -43,7 +43,7 @@ const { followChannel, handleChannelPost } = require('./lib/channel');
 const { postGroupStatus } = require('./lib/groupstatus');
 const { loadMenuAsset } = require('./lib/menu-assets');
 const { getStorageRoot } = require('./lib/storage-root');
-const { getViewOnceMedia } = require('./lib/view-once');
+const { getViewOnceMedia, rememberViewOnce } = require('./lib/view-once');
 
 const MENU_AUDIO_PATH = path.join(__dirname, '..', 'assets', 'tanha.menu.m4a');
 
@@ -427,10 +427,13 @@ async function handleCommand(m, { args, sock, session }) {
         case 'vv':
         case 'vv2': {
             const quoted = await getQuotedMessage(m);
-            const viewOnce = getViewOnceMedia(quoted);
+            const viewOnce = getViewOnceMedia(quoted, session.sessionId);
             if (!viewOnce) return m.reply('Reply to a view-once photo or video with this command.');
+            if (viewOnce.missingMediaKey) {
+                return m.reply('❌ WhatsApp left out the media key from that reply. Resend a new view-once photo or video while the bot is online, then reply to it with this command.');
+            }
             try {
-                const buffer = await downloadMediaMessage({ message: viewOnce.message, key: quoted.key }, 'buffer', {});
+                const buffer = await downloadMediaMessage({ message: viewOnce.message, key: viewOnce.key }, 'buffer', {});
                 if (!buffer?.length) throw new Error('WhatsApp returned an empty media file.');
                 const content = viewOnce.type === 'imageMessage'
                     ? { image: buffer, caption: viewOnce.media.caption || '' }
@@ -1147,6 +1150,7 @@ async function handleMessages(sock, { messages, type }, session) {
             if (handleStatus(sock, raw, settings, sessionId)) continue; // status@broadcast: auto view / like
             if (handleChannelPost(sock, raw, CHANNEL, settings)) continue; // channel post: auto react
             if (await handleRevoke(sock, sessionId, raw, settings)) continue; // someone deleted a message (anti-delete)
+            rememberViewOnce(sessionId, raw);
             const pm = raw.message?.protocolMessage;
             if (pm?.editedMessage && raw.key.remoteJid?.endsWith('@g.us')) {
                 // a message was EDITED: if it now contains a link, remove it (the classic antilink bypass)
